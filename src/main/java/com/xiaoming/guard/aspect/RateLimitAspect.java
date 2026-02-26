@@ -8,6 +8,7 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.Order;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -25,14 +26,14 @@ import java.util.concurrent.TimeUnit;
 public class RateLimitAspect {
     
     private final RateLimitService rateLimitService;
-    private final SlidingWindowRateLimitService slidingWindowService;
+    private final ObjectProvider<SlidingWindowRateLimitService> slidingWindowServiceProvider;
     private final InterfaceGuardProperties properties;
     
     public RateLimitAspect(RateLimitService rateLimitService, 
-                          SlidingWindowRateLimitService slidingWindowService,
+                          ObjectProvider<SlidingWindowRateLimitService> slidingWindowServiceProvider,
                           InterfaceGuardProperties properties) {
         this.rateLimitService = rateLimitService;
-        this.slidingWindowService = slidingWindowService;
+        this.slidingWindowServiceProvider = slidingWindowServiceProvider;
         this.properties = properties;
     }
     
@@ -68,9 +69,19 @@ public class RateLimitAspect {
             // 根据算法选择限流方式
             boolean acquired;
             if (rateLimit.algorithm() == RateLimit.Algorithm.SLIDING_WINDOW) {
-                // 滑动窗口算法
-                long windowSize = rateLimit.windowUnit().toMillis(rateLimit.window());
-                acquired = slidingWindowService.tryAcquire(key, (long) rateLimit.qps(), windowSize);
+                // 滑动窗口算法 - 需要 SlidingWindowRateLimitService
+                SlidingWindowRateLimitService slidingWindowService = slidingWindowServiceProvider.getIfAvailable();
+                if (slidingWindowService == null) {
+                    // 没有滑动窗口服务，降级为令牌桶算法
+                    double qps = rateLimit.qps();
+                    if (rateLimit.capacity() > 0) {
+                        qps = rateLimit.capacity();
+                    }
+                    acquired = rateLimitService.tryAcquire(key, qps, rateLimit.timeout());
+                } else {
+                    long windowSize = rateLimit.windowUnit().toMillis(rateLimit.window());
+                    acquired = slidingWindowService.tryAcquire(key, (long) rateLimit.qps(), windowSize);
+                }
             } else {
                 // 令牌桶算法
                 double qps = rateLimit.qps();

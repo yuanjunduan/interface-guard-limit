@@ -3,6 +3,7 @@ package com.xiaoming.guard.interceptor;
 import com.xiaoming.guard.config.InterfaceGuardProperties;
 import com.xiaoming.guard.service.RateLimitService;
 import com.xiaoming.guard.service.SlidingWindowRateLimitService;
+import com.xiaoming.guard.util.IpUtils;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -38,6 +39,10 @@ public class RateLimitUrlInterceptor implements HandlerInterceptor {
         String requestUri = request.getRequestURI();
         List<InterfaceGuardProperties.RateLimitRule> rules = properties.getRateLimitRules();
         
+        if (rules == null || rules.isEmpty()) {
+            return true;
+        }
+        
         // 遍历规则，找到匹配的规则
         for (InterfaceGuardProperties.RateLimitRule rule : rules) {
             if (pathMatcher.match(rule.getPattern(), requestUri)) {
@@ -47,8 +52,18 @@ public class RateLimitUrlInterceptor implements HandlerInterceptor {
                 // 执行限流
                 boolean acquired;
                 if (rule.getAlgorithm().name().equals("SLIDING_WINDOW")) {
-                    long windowSize = rule.getWindowUnit().toMillis(rule.getWindow());
-                    acquired = slidingWindowService.tryAcquire(key, (long) rule.getQps(), windowSize);
+                    // 滑动窗口算法需要 Redis，如果没有则降级为令牌桶
+                    if (slidingWindowService != null) {
+                        long windowSize = rule.getWindowUnit().toMillis(rule.getWindow());
+                        acquired = slidingWindowService.tryAcquire(key, (long) rule.getQps(), windowSize);
+                    } else {
+                        // 降级为令牌桶算法
+                        double qps = rule.getQps();
+                        if (rule.getCapacity() > 0) {
+                            qps = rule.getCapacity();
+                        }
+                        acquired = rateLimitService.tryAcquire(key, qps, 0);
+                    }
                 } else {
                     double qps = rule.getQps();
                     if (rule.getCapacity() > 0) {
@@ -104,25 +119,6 @@ public class RateLimitUrlInterceptor implements HandlerInterceptor {
      * 获取客户端 IP
      */
     private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("WL-Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("HTTP_CLIENT_IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("HTTP_X_FORWARDED_FOR");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
+        return IpUtils.getClientIp(request);
     }
 }

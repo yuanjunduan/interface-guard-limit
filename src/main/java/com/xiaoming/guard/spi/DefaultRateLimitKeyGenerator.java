@@ -1,6 +1,7 @@
 package com.xiaoming.guard.spi;
 
 import com.xiaoming.guard.annotation.RateLimit;
+import com.xiaoming.guard.util.IpUtils;
 
 import javax.servlet.http.HttpServletRequest;
 
@@ -15,7 +16,7 @@ public class DefaultRateLimitKeyGenerator implements RateLimitKeyGenerator {
         
         switch (rateLimit.limitType()) {
             case IP:
-                key.append("ip:").append(getClientIp(request));
+                key.append("ip:").append(IpUtils.getClientIp(request));
                 break;
             case USER:
                 String userId = request.getHeader("X-User-Id");
@@ -34,31 +35,5 @@ public class DefaultRateLimitKeyGenerator implements RateLimitKeyGenerator {
         }
         
         return key.toString();
-    }
-    
-    /**
-     * 获取客户端 IP
-     */
-    private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("WL-Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("HTTP_CLIENT_IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("HTTP_X_FORWARDED_FOR");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
     }
 }

@@ -16,7 +16,7 @@ public class InterfaceGuardProperties {
     /**
      * 是否启用
      */
-    private boolean enabled = true;
+    private boolean enabled = false;
     
     /**
      * 全局 QPS 限流

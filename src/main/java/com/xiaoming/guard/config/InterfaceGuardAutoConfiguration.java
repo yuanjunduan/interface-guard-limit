@@ -4,9 +4,13 @@ import com.xiaoming.guard.aspect.*;
 import com.xiaoming.guard.interceptor.RateLimitUrlInterceptor;
 import com.xiaoming.guard.service.*;
 import com.xiaoming.guard.spi.*;
+import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
+import org.redisson.config.Config;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -28,17 +32,17 @@ public class InterfaceGuardAutoConfiguration {
     private InterfaceGuardProperties properties;
     
     /**
-     * 限流服务
+     * 限流服务 - 使用 Redisson（当 guardRedissonClient 存在时）
      */
     @Bean
     @ConditionalOnMissingBean(RateLimitService.class)
-    @ConditionalOnClass(RedissonClient.class)
+    @ConditionalOnBean(name = "guardRedissonClient")
     public RateLimitService rateLimitService(@Qualifier("guardRedissonClient") RedissonClient redissonClient) {
         return new RedissonRateLimitService(redissonClient, properties);
     }
     
     /**
-     * 本地限流服务（Redis 不可用时降级）
+     * 本地限流服务（无 Redis 时使用）
      */
     @Bean
     @ConditionalOnMissingBean(RateLimitService.class)
@@ -70,7 +74,12 @@ public class InterfaceGuardAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(SlidingWindowRateLimitService.class)
     @ConditionalOnClass(RedissonClient.class)
-    public SlidingWindowRateLimitService slidingWindowRateLimitService(@Qualifier("guardRedissonClient") RedissonClient redissonClient) {
+    public SlidingWindowRateLimitService slidingWindowRateLimitService(
+            @Qualifier("guardRedissonClient") ObjectProvider<RedissonClient> redissonClientProvider) {
+        RedissonClient redissonClient = redissonClientProvider.getIfAvailable();
+        if (redissonClient == null) {
+            return null; // 没有 Redis 时不创建滑动窗口服务
+        }
         return new SlidingWindowRateLimitService(redissonClient, properties);
     }
     
@@ -79,8 +88,8 @@ public class InterfaceGuardAutoConfiguration {
      */
     @Bean
     public RateLimitAspect rateLimitAspect(RateLimitService rateLimitService,
-                                          SlidingWindowRateLimitService slidingWindowRateLimitService) {
-        return new RateLimitAspect(rateLimitService, slidingWindowRateLimitService, properties);
+                                          ObjectProvider<SlidingWindowRateLimitService> slidingWindowServiceProvider) {
+        return new RateLimitAspect(rateLimitService, slidingWindowServiceProvider, properties);
     }
     
     /**
@@ -129,16 +138,17 @@ public class InterfaceGuardAutoConfiguration {
      * URL 限流拦截器配置
      */
     @Bean
-    @ConditionalOnClass(RedissonClient.class)
+    @ConditionalOnBean(RateLimitService.class)
     public WebMvcConfigurer rateLimitUrlInterceptorConfigurer(
             InterfaceGuardProperties properties,
             RateLimitService rateLimitService,
-            SlidingWindowRateLimitService slidingWindowService) {
+            ObjectProvider<SlidingWindowRateLimitService> slidingWindowServiceProvider) {
         return new WebMvcConfigurer() {
             @Override
             public void addInterceptors(InterceptorRegistry registry) {
                 // 只有当配置了 URL 限流规则时才注册拦截器
                 if (properties.getRateLimitRules() != null && !properties.getRateLimitRules().isEmpty()) {
+                    SlidingWindowRateLimitService slidingWindowService = slidingWindowServiceProvider.getIfAvailable();
                     registry.addInterceptor(new RateLimitUrlInterceptor(properties, rateLimitService, slidingWindowService))
                             .addPathPatterns("/**");
                 }
@@ -147,10 +157,48 @@ public class InterfaceGuardAutoConfiguration {
     }
     
     /**
-     * 多环境 Redis 配置
+     * Redis 配置内部类 - 确保优先加载
      */
     @Configuration
     @ConditionalOnClass(RedissonClient.class)
-    public static class GuardRedisConfig extends GuardRedisConfiguration {
+    public static class GuardRedisConfig {
+        
+        @Autowired
+        private InterfaceGuardProperties properties;
+        
+        /**
+         * 创建 guardRedissonClient - 使用独立 Redis 配置
+         */
+        @Bean(name = "guardRedissonClient")
+        @ConditionalOnProperty(prefix = "interface.guard.cluster.standalone-redis", name = "enabled", havingValue = "true")
+        public RedissonClient guardRedissonClient() {
+            InterfaceGuardProperties.StandaloneRedis standalone = properties.getCluster().getStandaloneRedis();
+            if (standalone == null) {
+                throw new IllegalStateException("standalone-redis 配置不存在，请检查配置");
+            }
+            Config config = createRedissonConfig(standalone);
+            return Redisson.create(config);
+        }
+        
+        private Config createRedissonConfig(InterfaceGuardProperties.StandaloneRedis standalone) {
+            Config config = new Config();
+            String address = String.format("redis://%s:%d", standalone.getHost(), standalone.getPort());
+            
+            config.useSingleServer()
+                .setAddress(address)
+                .setDatabase(standalone.getDatabase())
+                .setTimeout(standalone.getTimeout());
+            
+            if (standalone.getPassword() != null && !standalone.getPassword().isEmpty()) {
+                config.useSingleServer().setPassword(standalone.getPassword());
+            }
+            
+            // 连接池配置
+            config.useSingleServer()
+                .setConnectionPoolSize(standalone.getPool().getMaxActive())
+                .setConnectionMinimumIdleSize(standalone.getPool().getMinIdle());
+            
+            return config;
+        }
     }
 }

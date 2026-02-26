@@ -1,0 +1,4 @@
+# Auto Configure
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.xiaoming.guard.config.InterfaceGuardAutoConfiguration,\
+com.xiaoming.guard.actuator.InterfaceGuardActuatorAutoConfiguration

@@ -1,0 +1,62 @@
+{
+  "properties": [
+    {
+      "name": "interface.guard.enabled",
+      "type": "java.lang.Boolean",
+      "description": "是否启用接口防护组件",
+      "defaultValue": true
+    },
+    {
+      "name": "interface.guard.global-qps",
+      "type": "java.lang.Double",
+      "description": "全局 QPS 限流阈值",
+      "defaultValue": 1000
+    },
+    {
+      "name": "interface.guard.redis-key-prefix",
+      "type": "java.lang.String",
+      "description": "Redis Key 前缀",
+      "defaultValue": "guard:"
+    },
+    {
+      "name": "interface.guard.blacklist",
+      "type": "java.util.List<java.lang.String>",
+      "description": "全局黑名单 IP 列表"
+    },
+    {
+      "name": "interface.guard.whitelist",
+      "type": "java.util.List<java.lang.String>",
+      "description": "全局白名单 IP 列表"
+    },
+    {
+      "name": "interface.guard.circuit-breaker.enabled",
+      "type": "java.lang.Boolean",
+      "description": "是否启用熔断",
+      "defaultValue": true
+    },
+    {
+      "name": "interface.guard.circuit-breaker.failure-rate-threshold",
+      "type": "java.lang.Integer",
+      "description": "失败率阈值（百分比）",
+      "defaultValue": 50
+    },
+    {
+      "name": "interface.guard.circuit-breaker.wait-duration-in-open-state",
+      "type": "java.lang.Long",
+      "description": "熔断持续时间（毫秒）",
+      "defaultValue": 60000
+    },
+    {
+      "name": "interface.guard.circuit-breaker.sliding-window-size",
+      "type": "java.lang.Integer",
+      "description": "滑动窗口大小",
+      "defaultValue": 100
+    },
+    {
+      "name": "interface.guard.circuit-breaker.minimum-number-of-calls",
+      "type": "java.lang.Integer",
+      "description": "最小调用次数",
+      "defaultValue": 10
+    }
+  ]
+}
